@@ -53,6 +53,53 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function status(message) { document.getElementById('admin-status').textContent = message || ''; }
+  function updateWhisperReadiness(readiness) {
+    var adminShell = document.getElementById('admin-shell');
+    var useReviewPanel = !adminShell || adminShell.hidden;
+    var panel = document.getElementById(useReviewPanel ? 'review-whisper-readiness' : 'admin-whisper-readiness');
+    var title = document.getElementById(useReviewPanel ? 'review-whisper-readiness-title' : 'admin-whisper-readiness-title');
+    var detail = document.getElementById(useReviewPanel ? 'review-whisper-readiness-detail' : 'admin-whisper-readiness-detail');
+    var progress = document.getElementById(useReviewPanel ? 'review-whisper-progress' : 'admin-whisper-progress');
+    if (!panel || !title || !detail || !progress) return;
+    panel.hidden = false;
+    var state = readiness && readiness.state ? readiness.state : 'loading';
+    var percent = Math.max(0, Math.min(100, Number(readiness && readiness.progress) || 0));
+    progress.value = percent;
+    if (state === 'ready') {
+      title.textContent = tr('Whisper ready', 'Whisper bereit');
+      detail.textContent = ' ' + tr('(local examiner-only preloading complete)', '(lokales Laden nur für Prüfpersonen abgeschlossen)');
+      return;
+    }
+    if (state === 'retrying') {
+      title.textContent = tr('Retrying Whisper load', 'Whisper wird erneut geladen');
+      detail.textContent = ' ' + tr('(first attempt failed; recordings remain available for manual review)', '(der erste Versuch ist fehlgeschlagen; Aufnahmen bleiben für die manuelle Prüfung verfügbar)');
+      return;
+    }
+    if (state === 'error') {
+      title.textContent = tr('Whisper unavailable — manual review remains available', 'Whisper nicht verfügbar — manuelle Prüfung bleibt möglich');
+      detail.textContent = ' ' + ((readiness.error && readiness.error.message) || tr('Retry failed', 'Erneuter Versuch fehlgeschlagen'));
+      return;
+    }
+    title.textContent = tr('Loading Whisper for examiner review', 'Whisper wird für die Prüfung geladen');
+    detail.textContent = ' ' + Math.round(percent) + '% ' + tr('(audio remains local)', '(Audio bleibt lokal)');
+  }
+  function preloadExaminerWhisper() {
+    if (!window.OSRTranscription || typeof window.OSRTranscription.preloadModel !== 'function') {
+      updateWhisperReadiness({ state: 'error', progress: 0, error: new Error('Local Whisper preloading is not available') });
+      return Promise.resolve(false);
+    }
+    updateWhisperReadiness({ state: 'loading', progress: 0 });
+    return window.OSRTranscription.preloadModel(
+      window.BatteryLanguage ? window.BatteryLanguage.whisperLanguage() : 'en',
+      function(percent, readiness) { updateWhisperReadiness(readiness || { state: 'loading', progress: percent }); }
+    ).then(function() {
+      updateWhisperReadiness(window.OSRTranscription.getReadiness());
+      return true;
+    }).catch(function(error) {
+      updateWhisperReadiness(window.OSRTranscription.getReadiness ? window.OSRTranscription.getReadiness() : { state: 'error', error: error });
+      return false;
+    });
+  }
   function api(path, options) {
     return fetch(path, Object.assign({ credentials: 'same-origin' }, options || {})).then(function(response) {
       if (!response.ok) return response.json().catch(function() { return {}; }).then(function(body) {
@@ -190,7 +237,8 @@
     var timeline = [{ type: jsPsychHtmlButtonResponse,
       stimulus: '<div class="osr-card"><span class="osr-kicker">' + tr('Examiner only', 'Nur für die Prüfperson') + '</span><h2>' + tr('Scoring checkpoint', 'Auswertungs-Checkpoint') + '</h2>'
         + '<p>' + tr('Session', 'Sitzung') + ' <strong>' + escapeHtml(BatteryData.participantId) + '</strong> ' + tr('is loaded.', 'ist geladen.') + '</p>'
-        + '<div class="warning-box">' + tr('Confirm that the participant can no longer see or operate this screen.', 'Bestätigen Sie, dass die teilnehmende Person diesen Bildschirm nicht mehr sehen oder bedienen kann.') + '</div></div>',
+        + '<div class="warning-box">' + tr('Confirm that the participant can no longer see or operate this screen.', 'Bestätigen Sie, dass die teilnehmende Person diesen Bildschirm nicht mehr sehen oder bedienen kann.') + '</div>'
+        + '<div id="review-whisper-readiness" class="info-box" aria-live="polite"><strong id="review-whisper-readiness-title">' + tr('Whisper readiness', 'Whisper-Bereitschaft') + '</strong> <span id="review-whisper-readiness-detail">' + tr('Preparing local examiner-only loading…', 'Lokales Laden nur für Prüfpersonen wird vorbereitet…') + '</span><progress id="review-whisper-progress" max="100" value="0" style="width:100%;margin-top:.5rem;"></progress></div></div>',
       choices: [alreadyReviewed ? tr('Review and rescore session', 'Sitzung prüfen und neu bewerten') : tr('Begin examiner review', 'Auswertung durch Prüfperson beginnen')],
       data: { battery_phase: 'admin_checkpoint' } }];
     if (hasTask('original_story_recall')) timeline = timeline.concat(buildOSRReviewTimeline());
@@ -206,6 +254,7 @@
     checkpointBatterySession();
     document.getElementById('admin-shell').hidden = true;
     initJsPsych({ display_element: 'jspsych-target', on_finish: function() {} }).run(buildReviewTimeline(alreadyReviewed));
+    preloadExaminerWhisper();
   }
   function startLoadedReview(priorStatus) {
     document.getElementById('admin-shell').hidden = true;

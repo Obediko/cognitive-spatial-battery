@@ -37,6 +37,11 @@
         <button class="battery-btn" id="admin-logout">Sign out</button>
       </div>
       <p id="admin-status" class="osr-status" aria-live="polite"></p>
+      <div id="admin-whisper-readiness" class="info-box" aria-live="polite" hidden>
+        <strong id="admin-whisper-readiness-title">Whisper readiness</strong>
+        <span id="admin-whisper-readiness-detail"></span>
+        <progress id="admin-whisper-progress" max="100" value="0" style="width:100%;margin-top:.5rem;"></progress>
+      </div>
       <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0;">
         <button class="battery-btn download" id="admin-collective-csv">Download collective results CSV</button>
         <button class="battery-btn" id="admin-collective-print">Print collective results</button>
