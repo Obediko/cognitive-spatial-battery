@@ -150,7 +150,7 @@
       try {
         worker.postMessage(message, transferList || []);
       } catch (error) {
-        clearTimeout(timer);
+        clearTimeout(job.timer);
         delete transcriptionJobs[jobId];
         reject(error);
       }
