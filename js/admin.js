@@ -53,6 +53,51 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function status(message) { document.getElementById('admin-status').textContent = message || ''; }
+  function updateWhisperReadiness(readiness) {
+    var panel = document.getElementById('admin-whisper-readiness');
+    var title = document.getElementById('admin-whisper-readiness-title');
+    var detail = document.getElementById('admin-whisper-readiness-detail');
+    var progress = document.getElementById('admin-whisper-progress');
+    if (!panel || !title || !detail || !progress) return;
+    panel.hidden = false;
+    var state = readiness && readiness.state ? readiness.state : 'loading';
+    var percent = Math.max(0, Math.min(100, Number(readiness && readiness.progress) || 0));
+    progress.value = percent;
+    if (state === 'ready') {
+      title.textContent = tr('Whisper ready', 'Whisper bereit');
+      detail.textContent = ' ' + tr('(local examiner-only preloading complete)', '(lokales Laden nur für Prüfpersonen abgeschlossen)');
+      return;
+    }
+    if (state === 'retrying') {
+      title.textContent = tr('Retrying Whisper load', 'Whisper wird erneut geladen');
+      detail.textContent = ' ' + tr('(first attempt failed; recordings remain available for manual review)', '(der erste Versuch ist fehlgeschlagen; Aufnahmen bleiben für die manuelle Prüfung verfügbar)');
+      return;
+    }
+    if (state === 'error') {
+      title.textContent = tr('Whisper unavailable — manual review remains available', 'Whisper nicht verfügbar — manuelle Prüfung bleibt möglich');
+      detail.textContent = ' ' + ((readiness.error && readiness.error.message) || tr('Retry failed', 'Erneuter Versuch fehlgeschlagen'));
+      return;
+    }
+    title.textContent = tr('Loading Whisper for examiner review', 'Whisper wird für die Prüfung geladen');
+    detail.textContent = ' ' + Math.round(percent) + '% ' + tr('(audio remains local)', '(Audio bleibt lokal)');
+  }
+  function preloadExaminerWhisper() {
+    if (!window.OSRTranscription || typeof window.OSRTranscription.preloadModel !== 'function') {
+      updateWhisperReadiness({ state: 'error', progress: 0, error: new Error('Local Whisper preloading is not available') });
+      return Promise.resolve(false);
+    }
+    updateWhisperReadiness({ state: 'loading', progress: 0 });
+    return window.OSRTranscription.preloadModel(
+      window.BatteryLanguage ? window.BatteryLanguage.whisperLanguage() : 'en',
+      function(percent, readiness) { updateWhisperReadiness(readiness || { state: 'loading', progress: percent }); }
+    ).then(function() {
+      updateWhisperReadiness(window.OSRTranscription.getReadiness());
+      return true;
+    }).catch(function(error) {
+      updateWhisperReadiness(window.OSRTranscription.getReadiness ? window.OSRTranscription.getReadiness() : { state: 'error', error: error });
+      return false;
+    });
+  }
   function api(path, options) {
     return fetch(path, Object.assign({ credentials: 'same-origin' }, options || {})).then(function(response) {
       if (!response.ok) return response.json().catch(function() { return {}; }).then(function(body) {
@@ -208,12 +253,15 @@
     initJsPsych({ display_element: 'jspsych-target', on_finish: function() {} }).run(buildReviewTimeline(alreadyReviewed));
   }
   function startLoadedReview(priorStatus) {
-    document.getElementById('admin-shell').hidden = true;
-    if (priorStatus === 'examiner_review_complete') {
-      renderAdminResults(false);
-      return;
-    }
-    beginReview(false);
+    status(tr('Preparing local Whisper for examiner review…', 'Lokales Whisper wird für die Prüfung vorbereitet…'));
+    preloadExaminerWhisper().then(function() {
+      document.getElementById('admin-shell').hidden = true;
+      if (priorStatus === 'examiner_review_complete') {
+        renderAdminResults(false);
+        return;
+      }
+      beginReview(false);
+    });
   }
   function ensureReviewLanguage(languageCode, source, sessionId) {
     if (!languageCode || !window.BatteryLanguage || window.BatteryLanguage.get() === languageCode) return true;
