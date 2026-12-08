@@ -54,10 +54,12 @@
   }
   function status(message) { document.getElementById('admin-status').textContent = message || ''; }
   function updateWhisperReadiness(readiness) {
-    var panel = document.getElementById('admin-whisper-readiness');
-    var title = document.getElementById('admin-whisper-readiness-title');
-    var detail = document.getElementById('admin-whisper-readiness-detail');
-    var progress = document.getElementById('admin-whisper-progress');
+    var adminShell = document.getElementById('admin-shell');
+    var useReviewPanel = !adminShell || adminShell.hidden;
+    var panel = document.getElementById(useReviewPanel ? 'review-whisper-readiness' : 'admin-whisper-readiness');
+    var title = document.getElementById(useReviewPanel ? 'review-whisper-readiness-title' : 'admin-whisper-readiness-title');
+    var detail = document.getElementById(useReviewPanel ? 'review-whisper-readiness-detail' : 'admin-whisper-readiness-detail');
+    var progress = document.getElementById(useReviewPanel ? 'review-whisper-progress' : 'admin-whisper-progress');
     if (!panel || !title || !detail || !progress) return;
     panel.hidden = false;
     var state = readiness && readiness.state ? readiness.state : 'loading';
@@ -235,7 +237,8 @@
     var timeline = [{ type: jsPsychHtmlButtonResponse,
       stimulus: '<div class="osr-card"><span class="osr-kicker">' + tr('Examiner only', 'Nur für die Prüfperson') + '</span><h2>' + tr('Scoring checkpoint', 'Auswertungs-Checkpoint') + '</h2>'
         + '<p>' + tr('Session', 'Sitzung') + ' <strong>' + escapeHtml(BatteryData.participantId) + '</strong> ' + tr('is loaded.', 'ist geladen.') + '</p>'
-        + '<div class="warning-box">' + tr('Confirm that the participant can no longer see or operate this screen.', 'Bestätigen Sie, dass die teilnehmende Person diesen Bildschirm nicht mehr sehen oder bedienen kann.') + '</div></div>',
+        + '<div class="warning-box">' + tr('Confirm that the participant can no longer see or operate this screen.', 'Bestätigen Sie, dass die teilnehmende Person diesen Bildschirm nicht mehr sehen oder bedienen kann.') + '</div>'
+        + '<div id="review-whisper-readiness" class="info-box" aria-live="polite"><strong id="review-whisper-readiness-title">' + tr('Whisper readiness', 'Whisper-Bereitschaft') + '</strong> <span id="review-whisper-readiness-detail">' + tr('Preparing local examiner-only loading…', 'Lokales Laden nur für Prüfpersonen wird vorbereitet…') + '</span><progress id="review-whisper-progress" max="100" value="0" style="width:100%;margin-top:.5rem;"></progress></div></div>',
       choices: [alreadyReviewed ? tr('Review and rescore session', 'Sitzung prüfen und neu bewerten') : tr('Begin examiner review', 'Auswertung durch Prüfperson beginnen')],
       data: { battery_phase: 'admin_checkpoint' } }];
     if (hasTask('original_story_recall')) timeline = timeline.concat(buildOSRReviewTimeline());
@@ -251,17 +254,15 @@
     checkpointBatterySession();
     document.getElementById('admin-shell').hidden = true;
     initJsPsych({ display_element: 'jspsych-target', on_finish: function() {} }).run(buildReviewTimeline(alreadyReviewed));
+    preloadExaminerWhisper();
   }
   function startLoadedReview(priorStatus) {
-    status(tr('Preparing local Whisper for examiner review…', 'Lokales Whisper wird für die Prüfung vorbereitet…'));
-    preloadExaminerWhisper().then(function() {
-      document.getElementById('admin-shell').hidden = true;
-      if (priorStatus === 'examiner_review_complete') {
-        renderAdminResults(false);
-        return;
-      }
-      beginReview(false);
-    });
+    document.getElementById('admin-shell').hidden = true;
+    if (priorStatus === 'examiner_review_complete') {
+      renderAdminResults(false);
+      return;
+    }
+    beginReview(false);
   }
   function ensureReviewLanguage(languageCode, source, sessionId) {
     if (!languageCode || !window.BatteryLanguage || window.BatteryLanguage.get() === languageCode) return true;
