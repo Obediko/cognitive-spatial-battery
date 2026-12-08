@@ -10,15 +10,34 @@ var TRANSFORMERS_JS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transfo
 var ASR_ENGLISH_MODEL_ID = 'Xenova/whisper-small.en';
 var ASR_MULTILINGUAL_MODEL_ID = 'Xenova/whisper-small';
 var MODEL_TIMEOUT_MS = 600000;
+var MODEL_IDLE_TIMEOUT_MS = 120000;
 var INFERENCE_TIMEOUT_MS = 90000;
 var transformersModulePromise = null;
 var asrPipelinePromise = null;
 var loadedModelId = null;
 
-function bounded(promise, timeoutMs, label) {
+function boundedProgressAware(factory, idleTimeoutMs, maxTimeoutMs, label) {
   return new Promise(function(resolve, reject) {
-    var timer = setTimeout(function() { reject(new Error(label + ' timed out')); }, timeoutMs);
-    Promise.resolve(promise).then(function(value) {
+    var startedAt = Date.now();
+    var timer;
+    function armTimer() {
+      clearTimeout(timer);
+      var elapsed = Date.now() - startedAt;
+      var remaining = Math.min(idleTimeoutMs, maxTimeoutMs - elapsed);
+      if (remaining <= 0) {
+        reject(new Error(label + ' timed out'));
+        return;
+      }
+      timer = setTimeout(function() {
+        reject(new Error(label + ' timed out without download progress'));
+      }, remaining);
+    }
+    function reportProgress(progress) {
+      armTimer();
+      return progress;
+    }
+    armTimer();
+    Promise.resolve().then(function() { return factory(reportProgress); }).then(function(value) {
       clearTimeout(timer);
       resolve(value);
     }).catch(function(error) {
@@ -47,21 +66,20 @@ function loadAsrPipeline(jobId, language) {
   var requestedModelId = modelForLanguage(language);
   if (!asrPipelinePromise || loadedModelId !== requestedModelId) {
     loadedModelId = requestedModelId;
-    asrPipelinePromise = bounded(
-      loadTransformersModule().then(function(transformersModule) {
+    asrPipelinePromise = boundedProgressAware(function(reportProgress) {
+      return loadTransformersModule().then(function(transformersModule) {
         return transformersModule.pipeline('automatic-speech-recognition', requestedModelId, {
           device: 'wasm',
           dtype: 'q8',
           progress_callback: function(progress) {
             if (progress && progress.status === 'progress' && typeof progress.progress === 'number') {
+              reportProgress(progress);
               self.postMessage({ type: 'progress', jobId: jobId, progress: progress.progress });
             }
           }
         });
-      }),
-      MODEL_TIMEOUT_MS,
-      'Whisper model loading'
-    ).catch(function(error) {
+      });
+    }, MODEL_IDLE_TIMEOUT_MS, MODEL_TIMEOUT_MS, 'Whisper model loading').catch(function(error) {
       asrPipelinePromise = null;
       throw error;
     });
@@ -71,9 +89,13 @@ function loadAsrPipeline(jobId, language) {
 
 self.onmessage = function(event) {
   var message = event.data || {};
-  if (message.type !== 'transcribe' || !message.jobId || !message.audioData) return;
+  if ((message.type !== 'transcribe' && message.type !== 'preload') || !message.jobId) return;
   var jobId = message.jobId;
   Promise.resolve(loadAsrPipeline(jobId, message.language)).then(function(asr) {
+    if (message.type === 'preload') {
+      self.postMessage({ type: 'ready', jobId: jobId, language: message.language, modelId: modelForLanguage(message.language) });
+      return null;
+    }
     var audioData = message.audioData instanceof Float32Array
       ? message.audioData : new Float32Array(message.audioData);
     var generationOptions = {
@@ -92,6 +114,7 @@ self.onmessage = function(event) {
       'Whisper transcription'
     );
   }).then(function(result) {
+    if (!result) return;
     self.postMessage({
       type: 'result',
       jobId: jobId,
