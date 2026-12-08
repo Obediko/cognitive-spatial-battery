@@ -9,10 +9,11 @@
 var TRANSFORMERS_JS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
 var ASR_ENGLISH_MODEL_ID = 'Xenova/whisper-small.en';
 var ASR_MULTILINGUAL_MODEL_ID = 'Xenova/whisper-small';
-var MODEL_TIMEOUT_MS = 120000;
+var MODEL_TIMEOUT_MS = 600000;
 var INFERENCE_TIMEOUT_MS = 90000;
 var transformersModulePromise = null;
 var asrPipelinePromise = null;
+var loadedModelId = null;
 
 function bounded(promise, timeoutMs, label) {
   return new Promise(function(resolve, reject) {
@@ -44,10 +45,13 @@ function modelForLanguage(language) {
 
 function loadAsrPipeline(jobId, language) {
   var requestedModelId = modelForLanguage(language);
-  if (!asrPipelinePromise) {
+  if (!asrPipelinePromise || loadedModelId !== requestedModelId) {
+    loadedModelId = requestedModelId;
     asrPipelinePromise = bounded(
       loadTransformersModule().then(function(transformersModule) {
         return transformersModule.pipeline('automatic-speech-recognition', requestedModelId, {
+          device: 'wasm',
+          dtype: 'q8',
           progress_callback: function(progress) {
             if (progress && progress.status === 'progress' && typeof progress.progress === 'number') {
               self.postMessage({ type: 'progress', jobId: jobId, progress: progress.progress });
