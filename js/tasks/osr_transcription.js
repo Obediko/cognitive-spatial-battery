@@ -83,6 +83,7 @@
       clearTimeout(job.timer);
       delete transcriptionJobs[message.jobId];
       if (message.type === 'result') job.resolve(message.transcript || '');
+      else if (message.type === 'ready') job.resolve(message);
       else {
         var error = new Error(message.message || 'Background transcription failed');
         resetTranscriptionWorker(error);
