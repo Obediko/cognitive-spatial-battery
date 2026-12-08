@@ -132,21 +132,21 @@
       }
       var jobId = message.jobId || String(nextJobId++);
       message.jobId = jobId;
-      var timer;
-      function armTimer() {
-        clearTimeout(timer);
-        timer = setTimeout(function() {
-          resetTranscriptionWorker(new Error('Background Whisper operation timed out and was stopped'));
-        }, WORKER_RESPONSE_TIMEOUT_MS);
-      }
-      armTimer();
-      transcriptionJobs[jobId] = {
+      var job = {
         resolve: resolve,
         reject: reject,
         onProgress: onProgress,
-        timer: timer,
-        armTimer: armTimer
+        timer: null,
+        armTimer: null
       };
+      job.armTimer = function() {
+        clearTimeout(job.timer);
+        job.timer = setTimeout(function() {
+          resetTranscriptionWorker(new Error('Background Whisper operation timed out and was stopped'));
+        }, WORKER_RESPONSE_TIMEOUT_MS);
+      };
+      job.armTimer();
+      transcriptionJobs[jobId] = job;
       try {
         worker.postMessage(message, transferList || []);
       } catch (error) {
