@@ -37,7 +37,10 @@ assert.ok(utils.includes('function loadBatteryCheckpoint(participantId, options)
 assert.ok(utils.includes('function listBatteryCheckpoints()'));
 assert.ok(utils.includes("sessionStatus: window.BatteryData.sessionStatus || 'in_progress'"));
 
-assert.ok(asr.includes('MODEL_TIMEOUT_MS = 120000'));
+assert.ok(asr.includes('MODEL_TIMEOUT_MS = 600000'));
+assert.ok(asrWorker.includes('MODEL_TIMEOUT_MS = 600000'));
+assert.ok(asr.includes('return workerScriptUrl;'));
+assert.ok(asrWorker.includes('loadedModelId !== requestedModelId'));
 assert.ok(asr.includes('INFERENCE_TIMEOUT_MS = 90000'));
 assert.ok(asr.includes('transcriptionQueue.then(run, run)'));
 assert.ok(asr.includes("new Worker(transcriptionWorkerUrl())"));
