@@ -54,7 +54,7 @@ assert.ok(adminHtml.includes('admin-whisper-readiness'));
 assert.ok(admin.includes('preloadExaminerWhisper'));
 assert.ok(admin.includes('Whisper unavailable — manual review remains available'));
 assert.ok(asr.includes('transcriptionWorker.terminate()'));
-assert.ok(asr.includes('worker.postMessage({'));
+assert.ok(asr.includes('worker.postMessage(message'));
 assert.ok(asrWorker.includes("pipeline('automatic-speech-recognition'"));
 assert.ok(asrWorker.includes("self.postMessage({ type: 'progress'"));
 assert.ok(asrWorker.includes('asr(audioData, generationOptions)'));
