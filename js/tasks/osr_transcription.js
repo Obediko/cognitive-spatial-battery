@@ -26,7 +26,7 @@
   var INFERENCE_TIMEOUT_MS = 90000;
   var WORKER_RESPONSE_TIMEOUT_MS = MODEL_TIMEOUT_MS + INFERENCE_TIMEOUT_MS + 30000;
 
-  var workerScriptUrl = new URL('osr_transcription_worker.js', document.currentScript && document.currentScript.src || new URL('js/tasks/osr_transcription.js', document.baseURI)).href;
+  var workerScriptUrl = typeof document !== 'undefined' && typeof URL !== 'undefined' ? new URL('osr_transcription_worker.js', document.currentScript && document.currentScript.src || new URL('js/tasks/osr_transcription.js', document.baseURI)).href : '/js/tasks/osr_transcription_worker.js';
   var transcriptionQueue = Promise.resolve();
   var transcriptionWorker = null;
   var transcriptionJobs = {};
