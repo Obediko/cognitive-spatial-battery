@@ -22,10 +22,11 @@
   var ASR_MODEL_ID = window.BatteryLanguage && window.BatteryLanguage.get() === 'de'
     ? 'Xenova/whisper-small' : 'Xenova/whisper-small.en';
   var ASR_TARGET_SAMPLE_RATE = 16000;
-  var MODEL_TIMEOUT_MS = 120000;
+  var MODEL_TIMEOUT_MS = 600000;
   var INFERENCE_TIMEOUT_MS = 90000;
   var WORKER_RESPONSE_TIMEOUT_MS = MODEL_TIMEOUT_MS + INFERENCE_TIMEOUT_MS + 30000;
 
+  var workerScriptUrl = typeof document !== 'undefined' && typeof URL !== 'undefined' ? new URL('osr_transcription_worker.js', document.currentScript && document.currentScript.src || new URL('js/tasks/osr_transcription.js', document.baseURI)).href : '/js/tasks/osr_transcription_worker.js';
   var transcriptionQueue = Promise.resolve();
   var transcriptionWorker = null;
   var transcriptionJobs = {};
@@ -58,10 +59,7 @@
   }
 
   function transcriptionWorkerUrl() {
-    if (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) {
-      return new URL('osr_transcription_worker.js', document.currentScript.src).href;
-    }
-    return '/js/tasks/osr_transcription_worker.js';
+    return workerScriptUrl;
   }
 
   function getTranscriptionWorker() {
@@ -81,7 +79,11 @@
       clearTimeout(job.timer);
       delete transcriptionJobs[message.jobId];
       if (message.type === 'result') job.resolve(message.transcript || '');
-      else job.reject(new Error(message.message || 'Background transcription failed'));
+      else {
+        var error = new Error(message.message || 'Background transcription failed');
+        resetTranscriptionWorker(error);
+        job.reject(error);
+      }
     };
     transcriptionWorker.onerror = function(event) {
       var message = event && event.message ? event.message : 'Background transcription worker failed';
