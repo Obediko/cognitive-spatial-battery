@@ -28,6 +28,9 @@
 
   var workerScriptUrl = typeof document !== 'undefined' && typeof URL !== 'undefined' ? new URL('osr_transcription_worker.js', document.currentScript && document.currentScript.src || new URL('js/tasks/osr_transcription.js', document.baseURI)).href : '/js/tasks/osr_transcription_worker.js';
   var transcriptionQueue = Promise.resolve();
+  var preloadPromise = null;
+  var preloadLanguage = null;
+  var readiness = { state: 'idle', language: null, modelId: ASR_MODEL_ID, progress: 0, attempt: 0, error: null };
   var transcriptionWorker = null;
   var transcriptionJobs = {};
   var nextJobId = 1;
@@ -73,6 +76,7 @@
       var job = transcriptionJobs[message.jobId];
       if (!job) return;
       if (message.type === 'progress') {
+        if (job.armTimer) job.armTimer();
         if (typeof job.onProgress === 'function') job.onProgress(message.progress);
         return;
       }
@@ -117,7 +121,7 @@
     });
   }
 
-  function transcribeInWorker(audioData, onProgress, language) {
+  function runWorkerJob(message, onProgress, transferList) {
     return new Promise(function(resolve, reject) {
       var worker;
       try {
@@ -126,23 +130,92 @@
         reject(error);
         return;
       }
-      var jobId = String(nextJobId++);
-      var timer = setTimeout(function() {
-        resetTranscriptionWorker(new Error('Background Whisper transcription timed out and was stopped'));
-      }, WORKER_RESPONSE_TIMEOUT_MS);
+      var jobId = message.jobId || String(nextJobId++);
+      message.jobId = jobId;
+      var timer;
+      function armTimer() {
+        clearTimeout(timer);
+        timer = setTimeout(function() {
+          resetTranscriptionWorker(new Error('Background Whisper operation timed out and was stopped'));
+        }, WORKER_RESPONSE_TIMEOUT_MS);
+      }
+      armTimer();
       transcriptionJobs[jobId] = {
         resolve: resolve,
         reject: reject,
         onProgress: onProgress,
-        timer: timer
+        timer: timer,
+        armTimer: armTimer
       };
-      worker.postMessage({
-        type: 'transcribe',
-        jobId: jobId,
-        audioData: audioData,
-        language: language || (window.BatteryLanguage ? window.BatteryLanguage.whisperLanguage() : 'en')
-      }, [audioData.buffer]);
+      try {
+        worker.postMessage(message, transferList || []);
+      } catch (error) {
+        clearTimeout(timer);
+        delete transcriptionJobs[jobId];
+        reject(error);
+      }
     });
+  }
+
+  function transcribeInWorker(audioData, onProgress, language) {
+    return runWorkerJob({
+      type: 'transcribe',
+      audioData: audioData,
+      language: language || (window.BatteryLanguage ? window.BatteryLanguage.whisperLanguage() : 'en')
+    }, onProgress, [audioData.buffer]);
+  }
+
+  function preloadModel(language, onProgress) {
+    var requestedLanguage = language || (window.BatteryLanguage ? window.BatteryLanguage.whisperLanguage() : 'en');
+    if (preloadPromise && preloadLanguage === requestedLanguage) return preloadPromise;
+    preloadLanguage = requestedLanguage;
+    readiness = { state: 'loading', language: requestedLanguage, modelId: requestedLanguage === 'de' ? 'Xenova/whisper-small' : 'Xenova/whisper-small.en', progress: 0, attempt: 1, error: null };
+    var attempt = 0;
+    function loadAttempt() {
+      attempt += 1;
+      readiness.attempt = attempt;
+      return runWorkerJob({
+        type: 'preload',
+        language: requestedLanguage,
+        jobId: 'preload-' + Date.now() + '-' + attempt
+      }, function(fraction) {
+        readiness.progress = Math.max(0, Math.min(100, Number(fraction) || 0));
+        if (typeof onProgress === 'function') onProgress(readiness.progress, readiness);
+      }).then(function(result) {
+        readiness.state = 'ready';
+        readiness.progress = 100;
+        readiness.error = null;
+        if (typeof onProgress === 'function') onProgress(100, readiness);
+        return result;
+      }).catch(function(error) {
+        readiness.error = error;
+        if (attempt < 2) {
+          resetTranscriptionWorker();
+          readiness.state = 'retrying';
+          if (typeof onProgress === 'function') onProgress(readiness.progress, readiness);
+          return loadAttempt();
+        }
+        readiness.state = 'error';
+        if (typeof onProgress === 'function') onProgress(readiness.progress, readiness);
+        throw error;
+      });
+    }
+    preloadPromise = loadAttempt().catch(function(error) {
+      preloadPromise = null;
+      throw error;
+    });
+    return preloadPromise;
+  }
+
+  function getReadiness() {
+    return {
+      state: readiness.state,
+      language: readiness.language,
+      modelId: readiness.modelId,
+      progress: readiness.progress,
+      attempt: readiness.attempt,
+      error: readiness.error
+    };
   }
 
   function transcribeBlob(blob, onProgress, language) {
@@ -236,6 +309,8 @@
 
   window.OSRTranscription = {
     transcribeBlob: transcribeBlob,
+    preloadModel: preloadModel,
+    getReadiness: getReadiness,
     modelId: ASR_MODEL_ID
   };
 
